@@ -194,6 +194,9 @@ func (a *App) SaveEmail(ctx context.Context, name string, s core.EmailSettings) 
 	if e != nil {
 		return core.EmailSettings{}, e
 	}
+	if s.TrustedSenders == nil { // not given (an older client): keep them; [] clears
+		s.TrustedSenders = old.TrustedSenders
+	}
 	switch s.Watch {
 	case "lolad":
 		if old.Watch == "mod" {
@@ -221,13 +224,16 @@ func (a *App) SaveEmail(ctx context.Context, name string, s core.EmailSettings) 
 	}
 	rt := v.Runtime
 	rt.Triggers = nil
+	prompt := "" // a mail trigger's own prompt survives settings saves
 	for _, t := range v.Runtime.Triggers {
 		if t.Mail == "" {
 			rt.Triggers = append(rt.Triggers, t)
+		} else if t.Mail == s.WatchAccount {
+			prompt = t.Prompt
 		}
 	}
 	if s.Watch == "lolad" {
-		rt.Triggers = append(rt.Triggers, core.Trigger{Mail: s.WatchAccount, Every: s.Every})
+		rt.Triggers = append(rt.Triggers, core.Trigger{Mail: s.WatchAccount, Every: s.Every, Prompt: prompt})
 	}
 	if e = registry.Validate(rt); e != nil {
 		return core.EmailSettings{}, e

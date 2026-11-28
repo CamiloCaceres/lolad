@@ -154,6 +154,7 @@ type emailAccountYAML struct {
 type emailYAML struct {
 	Accounts       []emailAccountYAML `yaml:"accounts"`
 	OperatorEmails []string           `yaml:"operator_emails"`
+	TrustedSenders []string           `yaml:"trusted_senders,omitempty"`
 }
 
 func defaultAccount(a core.EmailAccount) core.EmailAccount {
@@ -196,7 +197,7 @@ func (d *Dir) Email(envFile string) (core.EmailSettings, error) {
 	return out, e
 }
 func (d *Dir) email(envFile string) (core.EmailSettings, error) {
-	out := core.EmailSettings{Watch: "none", Accounts: []core.EmailAccount{}, OperatorEmails: []string{}}
+	out := core.EmailSettings{Watch: "none", Accounts: []core.EmailAccount{}, OperatorEmails: []string{}, TrustedSenders: []string{}}
 	if _, e := d.safe("tools/email.sh", false); e == nil {
 		out.Supported = true
 		if plan, e := d.planEmail(); e != nil {
@@ -218,6 +219,9 @@ func (d *Dir) email(envFile string) (core.EmailSettings, error) {
 	decode(nodeGet(n, "email"), &cfg)
 	if cfg.OperatorEmails != nil {
 		out.OperatorEmails = cfg.OperatorEmails
+	}
+	if cfg.TrustedSenders != nil {
+		out.TrustedSenders = cfg.TrustedSenders
 	}
 	_, creds, e := d.readYAML("brain/credentials.yaml")
 	if e != nil && !errors.Is(e, core.ErrNotFound) {
@@ -263,7 +267,11 @@ func (d *Dir) email(envFile string) (core.EmailSettings, error) {
 func (d *Dir) SaveEmail(envFile string, s core.EmailSettings) (core.EmailSettings, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	cfg := emailYAML{OperatorEmails: s.OperatorEmails}
+	trusted, e := NormalizeTrustedSenders(s.TrustedSenders)
+	if e != nil {
+		return core.EmailSettings{}, e
+	}
+	cfg := emailYAML{OperatorEmails: s.OperatorEmails, TrustedSenders: trusted}
 	seen := map[string]bool{}
 	for i, a := range s.Accounts {
 		a = defaultAccount(a)

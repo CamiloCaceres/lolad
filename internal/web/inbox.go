@@ -87,28 +87,30 @@ type inboxView struct {
 	Blocked   []core.AgentStatus // home: assistants stuck on a permission prompt
 	Needs     int                // home: asks + approvals + blocked + broken
 	Friends   []friendChatView   // home: friends who started talking to an assistant, until dismissed
+	Mail      []mailNoticeView   // home: emails from outside senders the agents haven't been given
 	Me        string             // home: the user's display name, for the greeting
 }
 
 // homeLine is the one sentence under the greeting: how much needs the user.
 func (v inboxView) HomeLine() string {
+	n := v.Needs + len(v.Mail) // an email waiting to be passed on needs the user too
 	switch {
 	case len(v.Team) == 0:
 		return "Make your first assistant to get started."
-	case v.Needs == 0:
+	case n == 0:
 		return "Nothing needs you. Everyone is fine."
-	case v.Needs == 1 && len(v.Team) > 1:
+	case n == 1 && len(v.Team) > 1:
 		return "One thing needs you. Everyone else is fine."
-	case v.Needs == 1:
+	case n == 1:
 		return "One thing needs you."
 	}
-	return strconv.Itoa(v.Needs) + " things need you."
+	return strconv.Itoa(n) + " things need you."
 }
 
 // CaughtUp is Home with nothing new and nothing waiting (Home-Empty board):
 // the screen becomes a quiet "All caught up".
 func (v inboxView) CaughtUp() bool {
-	return len(v.Agents) > 0 && len(v.Convs) > 0 && v.Needs == 0 && len(v.Unread) == 0 && len(v.Friends) == 0
+	return len(v.Agents) > 0 && len(v.Convs) > 0 && v.Needs == 0 && len(v.Unread) == 0 && len(v.Friends) == 0 && len(v.Mail) == 0
 }
 
 // CaughtUpLine says how the team is, in one sentence.
@@ -337,6 +339,7 @@ func (s *server) inboxData(ctx context.Context, active string) (inboxView, map[s
 			names[a.Name] = cmp.Or(a.Display, a.Name)
 		}
 		v.Friends = s.friendChats(ctx, names)
+		v.Mail = s.mailNotices(ctx, names)
 	}
 	// An agent stuck on a permission prompt that also asked in mail is shown
 	// once, by its ask.

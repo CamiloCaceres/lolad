@@ -121,6 +121,9 @@ func settingsCommand(ctx context.Context, base string, args []string, stdin io.R
 		if len(rest) == 2 && rest[0] == "test" {
 			return request(ctx, base, "POST", path+"/email/test", map[string]string{"address": rest[1]}, out)
 		}
+		if len(rest) >= 1 && (rest[0] == "trusted" || rest[0] == "trust" || rest[0] == "untrust") {
+			return trustedSenders(ctx, base, path+"/email", rest, out)
+		}
 	}
 	return fmt.Errorf("invalid %s arguments; run lolad help", args[0])
 }
@@ -130,4 +133,54 @@ func pendingHint(data []byte, out io.Writer) {
 	if json.Unmarshal(data, &v) == nil && v.PendingRestart {
 		fmt.Fprintf(out, "Restart to apply (%s): lolad restart %s\n", v.PendingReason, v.Name)
 	}
+}
+
+// trustedSenders lists or edits an agent's email trusted senders:
+// `trusted`, `trust <who>...`, `untrust <who>...`.
+func trustedSenders(ctx context.Context, base, path string, args []string, out io.Writer) error {
+	var b bytes.Buffer
+	if err := request(ctx, base, "GET", path, nil, &b); err != nil {
+		return err
+	}
+	var s core.EmailSettings
+	if err := json.Unmarshal(b.Bytes(), &s); err != nil {
+		return err
+	}
+	if args[0] == "trusted" {
+		if len(args) != 1 {
+			return fmt.Errorf("usage: lolad email <agent> trusted")
+		}
+		return json.NewEncoder(out).Encode(map[string]any{"trusted_senders": s.TrustedSenders})
+	}
+	if len(args) < 2 {
+		return fmt.Errorf("usage: lolad email <agent> %s <address|@domain>...", args[0])
+	}
+	for _, who := range args[1:] {
+		who = strings.ToLower(strings.TrimSpace(who))
+		at := -1
+		for i, v := range s.TrustedSenders {
+			if strings.EqualFold(v, who) {
+				at = i
+			}
+		}
+		switch {
+		case args[0] == "trust" && at < 0:
+			s.TrustedSenders = append(s.TrustedSenders, who)
+		case args[0] == "untrust" && at < 0:
+			return fmt.Errorf("%s is not a trusted sender", who)
+		case args[0] == "untrust":
+			s.TrustedSenders = append(s.TrustedSenders[:at], s.TrustedSenders[at+1:]...)
+		}
+	}
+	if s.TrustedSenders == nil {
+		s.TrustedSenders = []string{}
+	}
+	b.Reset()
+	if err := request(ctx, base, "PUT", path, s, &b); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(b.Bytes(), &s); err != nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(map[string]any{"trusted_senders": s.TrustedSenders})
 }

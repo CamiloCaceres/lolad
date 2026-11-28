@@ -1375,15 +1375,80 @@ def cmd_migrate_security():
     print(f"Migration complete: {updated}/{total} emails updated with security metadata")
 
 
+def _aligned(a: str, b: str) -> bool:
+    """DMARC relaxed alignment without a public-suffix list: equal, or one a subdomain of the other."""
+    a, b = a.lower().rstrip("."), b.lower().rstrip(".")
+    return bool(a and b) and (a == b or a.endswith("." + b) or b.endswith("." + a))
+
+
+def watch_auth(address: str, header: str) -> str:
+    """'pass', 'fail' or 'none' for the From address, from the topmost
+    Authentication-Results (the receiving server's): dmarc=pass, or dkim=pass /
+    spf=pass for a domain aligned with the From domain. Same rule as lolad's own
+    mail watch (internal/agentcfg/mailtrust.go)."""
+    header = (header or "").strip()
+    if not header:
+        return "none"
+    from_domain = address.rpartition("@")[2]
+    results = 0
+    for part in header.split(";")[1:]:
+        fields = re.sub(r"\([^)]*\)", " ", part).split()
+        if not fields or "=" not in fields[0]:
+            continue
+        method, _, result = fields[0].lower().partition("=")
+        if method not in ("dmarc", "dkim", "spf"):
+            continue
+        results += 1
+        if result != "pass":
+            continue
+        props = {}
+        for kv in fields[1:]:
+            k, sep, v = kv.partition("=")
+            if sep:
+                props[k.lower()] = v.strip('"').lower()
+        if method == "dmarc":
+            d = props.get("header.from", "")
+            if not d or _aligned(d, from_domain):
+                return "pass"
+        elif method == "dkim":
+            d = props.get("header.d") or props.get("header.i", "").rpartition("@")[2]
+            if d and _aligned(d, from_domain):
+                return "pass"
+        else:
+            d = props.get("smtp.mailfrom", "").rpartition("@")[2]
+            if d and _aligned(d, from_domain):
+                return "pass"
+    return "fail" if results else "none"
+
+
+def watch_trust(sender: str, auth_header: str) -> Dict[str, str]:
+    """trust, auth and claimed for one watched email: 'operator' (email.operator_emails)
+    or 'trusted' (email.trusted_senders, addresses or @domain) only when it
+    authenticates; otherwise 'external', with claimed naming what From claimed."""
+    from email_sanitizer import resolve_trust
+    _, address = email.utils.parseaddr(sender)
+    address = address.lower().strip()
+    auth = watch_auth(address, auth_header) if "@" in address else "none"
+    trusted = [str(t).lower().strip() for t in (load_config().get("email", {}) or {}).get("trusted_senders", []) or []]
+    if resolve_trust(sender)["level"] == "operator":
+        claimed = "operator"
+    elif address and (address in trusted or "@" + address.rpartition("@")[2] in trusted):
+        claimed = "trusted"
+    else:
+        return {"trust": "external", "auth": auth}
+    if auth != "pass":
+        return {"trust": "external", "auth": auth, "claimed": claimed}
+    return {"trust": claimed, "auth": auth}
+
+
 def cmd_watch(account_email: str):
     """Print JSON of inbox messages that arrived since the last watch run.
 
     Tracks the highest IMAP UID already reported in emails/<account>/watch-state.json.
     The first run records the current inbox and reports nothing, so old mail is not
     announced. Reads headers only (BODY.PEEK), so nothing is marked as read. `trust`
-    is by address alone; authentication is checked when the message is read.
+    is 'operator' or 'trusted' only for mail that authenticates (see watch_trust).
     """
-    from email_sanitizer import resolve_trust
     config = get_account_config(account_email)
     state_path = Path(EMAILS_DIR) / account_email / "watch-state.json"
     state = {}
@@ -1408,18 +1473,19 @@ def cmd_watch(account_email: str):
     else:
         result = {"account": account_email, "initialized": False, "new": []}
         for uid in (u for u in uids if u > last):
-            typ, msg_data = mail.uid("FETCH", str(uid), "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])")
+            typ, msg_data = mail.uid("FETCH", str(uid), "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE AUTHENTICATION-RESULTS)])")
             if typ != "OK" or not msg_data or not isinstance(msg_data[0], tuple):
                 continue
             seq = msg_data[0][0].split(b" ", 1)[0].decode()
             msg = email.message_from_bytes(msg_data[0][1])
             sender = decode_mime_header(msg.get("From", ""))
-            result["new"].append({
+            entry = {
                 "id": seq, "uid": uid, "from": sender,
                 "subject": decode_mime_header(msg.get("Subject", "(no subject)")),
                 "date": msg.get("Date", ""),
-                "trust": resolve_trust(sender)["level"],
-            })
+            }
+            entry.update(watch_trust(sender, msg.get("Authentication-Results", "")))
+            result["new"].append(entry)
         last = max(uids, default=last)
     mail.logout()
 

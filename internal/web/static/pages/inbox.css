@@ -691,3 +691,11 @@
 .caught-up + .eyebrow { margin-top: 24px; scroll-margin-top: 24px; }
 @media (max-width: 400px) { .cu-orbs { transform: scale(0.85); } }
 .msg.k-ask:not(.is-open) .msg-orb { top: 8px; }
+
+/* Email from someone who isn't the user or trusted: text, then its actions */
+.mail-notice { flex-wrap: wrap; row-gap: 12px; }
+.mail-notice .hm-strip-text { flex: 1 1 calc(100% - 64px); }
+.mail-notice .hm-strip-text strong { overflow-wrap: anywhere; }
+.mail-notice .hm-strip-text p { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.mail-notice-actions { display: flex; flex-wrap: wrap; gap: 8px; flex-basis: 100%; padding-left: 56px; }
+@media (max-width: 640px) { .mail-notice-actions { padding-left: 0; } }

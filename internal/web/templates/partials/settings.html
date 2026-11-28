@@ -312,6 +312,11 @@
 {{end}}{{$o}}{{end}}</textarea></div>
     </div>
     <div class="set-row">
+      <div class="set-label"><h3><label for="trusted">Trusted senders</label></h3><p>Verified mail from these people reaches {{.A.Display}} right away, marked as theirs, not yours. Use @domain for a whole domain. Mail from anyone else waits on Home for you to pass on.</p></div>
+      <div class="set-control"><textarea id="trusted" name="trusted" rows="3" class="mono" spellcheck="false" autocapitalize="off" placeholder="ana@example.com&#10;@partner.example">{{range $i, $o := $e.TrustedSenders}}{{if $i}}
+{{end}}{{$o}}{{end}}</textarea></div>
+    </div>
+    <div class="set-row">
       <div class="set-label"><h3 id="lbl-watch">New mail</h3><p>How {{.A.Display}} hears about new email. Use one watcher, not two.</p></div>
       <div class="set-control watch">
         {{if .Mod}}<p class="watch-mod">{{template "icon" "puzzle"}}<span><strong>A mail mod watches this inbox.</strong> It's a Claude Code plugin enabled in {{.A.Display}}'s <span class="mono">.claude/settings.json</span>; lolad detected it and leaves it alone.</span></p>{{end}}

@@ -73,6 +73,11 @@ type EmailSettings struct {
 	Supported      bool           `json:"supported"` // the agent has lolabot's tools/email.sh
 	Accounts       []EmailAccount `json:"accounts"`
 	OperatorEmails []string       `json:"operator_emails"` // senders whose authenticated mail is trusted as the operator
+	// TrustedSenders are other people (addresses, or @domain for a whole
+	// domain) whose authenticated mail wakes the agent like the operator's,
+	// labelled as from that person, not the user. Mail from anyone else
+	// becomes a notice for the user.
+	TrustedSenders []string `json:"trusted_senders"`
 	// Watch is how new mail reaches the agent: "none", "lolad" (a lolad mail
 	// trigger: works for both harnesses), or "mod" (the agent's own Claude Code
 	// mod, e.g. ultron-mail; read-only, detected). Only one should be active.

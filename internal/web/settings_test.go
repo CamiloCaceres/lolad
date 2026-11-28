@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -378,10 +379,13 @@ func TestEmailSave(t *testing.T) {
 	}
 
 	// trusted senders and lolad watch
-	resp, body = e.do("POST", "/agents/iris/settings/email", url.Values{"operators": {"you@example.com\r\nops@example.com"}, "watch": {"lolad"}, "watch_account": {"iris@gmail.com"}, "every": {"3m"}}, true)
+	resp, body = e.do("POST", "/agents/iris/settings/email", url.Values{"operators": {"you@example.com\r\nops@example.com"}, "trusted": {"mario@prodmain.com.co\r\n@partner.example"}, "watch": {"lolad"}, "watch_account": {"iris@gmail.com"}, "every": {"3m"}}, true)
 	last := e.cfg.emails[len(e.cfg.emails)-1]
-	if resp.StatusCode != 200 || len(last.OperatorEmails) != 2 || last.Watch != "lolad" || last.WatchAccount != "iris@gmail.com" || last.Every != "3m" {
+	if resp.StatusCode != 200 || len(last.OperatorEmails) != 2 || last.Watch != "lolad" || last.WatchAccount != "iris@gmail.com" || last.Every != "3m" || !slices.Equal(last.TrustedSenders, []string{"mario@prodmain.com.co", "@partner.example"}) {
 		t.Errorf("general: %d %+v", resp.StatusCode, last)
+	}
+	if !strings.Contains(body, `<textarea id="trusted" name="trusted"`) {
+		t.Error("no trusted senders field")
 	}
 	if !strings.Contains(body, "watched by lolad") {
 		t.Error("watched account not marked")
@@ -391,6 +395,8 @@ func TestEmailSave(t *testing.T) {
 	e.do("POST", "/agents/ultron/settings/email", url.Values{"operators": {"you@example.com"}, "watch": {"none"}}, true)
 	if last := e.cfg.emails[len(e.cfg.emails)-1]; last.Watch != "none" {
 		t.Errorf("ultron watch sent as %q", last.Watch)
+	} else if last.TrustedSenders != nil && len(last.TrustedSenders) != 0 {
+		t.Errorf("a form without the field changed trusted senders: %q", last.TrustedSenders)
 	}
 	if _, body := e.get("/agents/ultron/settings/email"); !strings.Contains(body, "A mail mod watches this inbox") {
 		t.Error("mod no longer shown")

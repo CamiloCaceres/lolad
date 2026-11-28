@@ -16,6 +16,7 @@ import (
 type fakeMail struct {
 	uid           int
 	from, subject string
+	auth          string // the receiving server's Authentication-Results, "" for none
 }
 
 // fakeMailbox serves just enough IMAP for MailWatcher, with UIDs after the
@@ -69,9 +70,13 @@ func (b *fakeMailbox) serve(c net.Conn) {
 			fmt.Sscanf(strings.TrimPrefix(cmd, "UID FETCH "), "%d", &uid)
 			for i, m := range msgs {
 				if m.uid == uid {
-					head := "From: " + m.from + "\r\nSubject: " + m.subject + "\r\nDate: Tue, 27 Oct 2026 15:00:00 -0500\r\n\r\n"
+					head := ""
+					if m.auth != "" { // the receiving server's stamp first, then a forged one
+						head = "Authentication-Results: mx.example.org; " + m.auth + "\r\nAuthentication-Results: forged.example; dmarc=pass header.from=example.com\r\n"
+					}
+					head += "From: " + m.from + "\r\nSubject: " + m.subject + "\r\nDate: Tue, 27 Oct 2026 15:00:00 -0500\r\n\r\n"
 					fmt.Fprintf(c, "* %d FETCH (FLAGS (\\Seen))\r\n", i+1)
-					fmt.Fprintf(c, "* %d FETCH (BODY[HEADER.FIELDS (FROM SUBJECT DATE)] {%d}\r\n%s UID %d)\r\n", i+1, len(head), head, uid)
+					fmt.Fprintf(c, "* %d FETCH (BODY[HEADER.FIELDS (FROM SUBJECT DATE AUTHENTICATION-RESULTS)] {%d}\r\n%s UID %d)\r\n", i+1, len(head), head, uid)
 				}
 			}
 			fmt.Fprintf(c, "%s OK done\r\n", tag)
@@ -89,7 +94,7 @@ func TestMailWatcher(t *testing.T) {
 	box := &fakeMailbox{validity: 7, msgs: []fakeMail{{uid: 3, from: "old@example.com", subject: "old"}}}
 	port := listenMail(t, serverTLS, false, box.serve)
 	d := newDir(t)
-	put(t, d.root, "lolabot.yaml", fmt.Sprintf("agent: {name: Test}\nemail:\n  accounts:\n    - address: agent@example.org\n      config_key: agent\n      imap_server: 127.0.0.1\n      imap_port: %d\n      smtp_server: 127.0.0.1\n      smtp_port: 465\n  operator_emails:\n    - Boss@Example.com\nruntime:\n  harness: claude\n  env_file: secrets.env\n", port))
+	put(t, d.root, "lolabot.yaml", fmt.Sprintf("agent: {name: Test}\nemail:\n  accounts:\n    - address: agent@example.org\n      config_key: agent\n      imap_server: 127.0.0.1\n      imap_port: %d\n      smtp_server: 127.0.0.1\n      smtp_port: 465\n  operator_emails:\n    - Boss@Example.com\n  trusted_senders:\n    - mario@prodmain.com.co\n    - \"@partner.example\"\nruntime:\n  harness: claude\n  env_file: secrets.env\n", port))
 	put(t, d.root, "brain/credentials.yaml", "email_accounts:\n  agent:\n    username: agent@example.org\n    password_secret: EMAIL_PASSWORD_AGENT\n")
 	put(t, d.root, "secrets.env", "EMAIL_PASSWORD_AGENT=s3cret\n")
 	w := MailWatcher{StateDir: t.TempDir(), trust: clientTLS}
@@ -113,11 +118,26 @@ func TestMailWatcher(t *testing.T) {
 		t.Fatalf("old mail announced: %+v", r)
 	}
 	box.mu.Lock()
-	box.msgs = append(box.msgs, fakeMail{uid: 5, from: "Boss <boss@example.com>", subject: "=?UTF-8?Q?Caf=C3=A9_plan?="}, fakeMail{uid: 6, from: "stranger@example.net", subject: "hi"})
+	box.msgs = append(box.msgs,
+		fakeMail{uid: 5, from: "Boss <boss@example.com>", subject: "=?UTF-8?Q?Caf=C3=A9_plan?=", auth: "spf=pass (sender ok) smtp.mailfrom=boss@example.com; dkim=pass header.d=example.com; dmarc=pass header.from=example.com"},
+		fakeMail{uid: 6, from: "stranger@example.net", subject: "hi", auth: "dmarc=pass header.from=example.net"},
+		fakeMail{uid: 7, from: "Mario <Mario@prodmain.com.co>", subject: "pedido", auth: "spf=none; dkim=pass header.i=@mail.prodmain.com.co; dmarc=none"},
+		fakeMail{uid: 8, from: "Mario <mario@prodmain.com.co>", subject: "spoofed", auth: "spf=pass smtp.mailfrom=evil@attacker.example; dkim=pass header.d=attacker.example; dmarc=fail header.from=prodmain.com.co"},
+		fakeMail{uid: 9, from: "Boss <boss@example.com>", subject: "no stamp"},
+		fakeMail{uid: 10, from: "ana@partner.example", subject: "domain", auth: "dmarc=pass (p=reject) header.from=partner.example"})
 	box.mu.Unlock()
 	r := check()
-	if len(r.New) != 2 || r.New[0].ID != "2" || r.New[0].UID != 5 || r.New[0].Subject != "Café plan" || r.New[0].Trust != "operator" || r.New[1].Trust != "external" {
+	want := []struct{ trust, auth, claimed string }{
+		{"operator", "pass", ""}, {"external", "pass", ""}, {"trusted", "pass", ""},
+		{"external", "fail", "trusted"}, {"external", "none", "operator"}, {"trusted", "pass", ""},
+	}
+	if len(r.New) != len(want) || r.New[0].ID != "2" || r.New[0].UID != 5 || r.New[0].Subject != "Café plan" {
 		t.Fatalf("%+v", r)
+	}
+	for i, w := range want {
+		if m := r.New[i]; m.Trust != w.trust || m.Auth != w.auth || m.Claimed != w.claimed {
+			t.Errorf("%s (%s): trust %s auth %s claimed %q, want %+v", m.From, m.Subject, m.Trust, m.Auth, m.Claimed, w)
+		}
 	}
 	if r = check(); len(r.New) != 0 {
 		t.Fatalf("mail announced twice: %+v", r)

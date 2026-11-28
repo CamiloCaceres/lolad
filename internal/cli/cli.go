@@ -60,6 +60,9 @@ const help = `lolad — agent daemon and mail
   env <agent> [ls | set KEY | rm KEY]  set reads the value from stdin
   global-env [ls | set KEY | rm KEY]   env shared by all agents (e.g. DEEPSEEK_API_KEY); value on stdin
   email <agent> [show | test <address> | provision [address] | rotate | detach]
+  email <agent> trusted | trust <address|@domain>... | untrust <address|@domain>...
+                       trusted senders: their verified mail wakes the agent, marked
+                       as from them, not you; anyone else's waits on Home for you
   email ls | provider [set-token]  set-token reads the token from stdin
   reload | version
   msg ...                      agent-side signed AMP client

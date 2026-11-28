@@ -65,6 +65,9 @@ var (
 			"9da67792b080f1e4d83f3b93f3f6ca5c76c7fe6150c9c90c8766f543da263f3b",
 			"52086610239f34c1575411fb73f1073682150e0c8d3c3ca358552f7c58877366",
 			"37bb37373cf9c0c54bc7a346731ebd64b2bdbaca9b7b55cb3ade764d81458663",
+		},
+		shipped: []string{
+			"69c8f6f000f206250fa6b655a276231b3825f88190cd26f0bc645590ce642531",
 		}}
 	toolWrapper = emailTool{rel: "tools/email.sh", asset: emailScript, mode: 0755,
 		stock: []string{

@@ -190,6 +190,22 @@
     {{end}}
   </div>
   {{end}}
+  {{if .Mail}}
+  <h2 class="eyebrow">Email · {{len .Mail}}</h2>
+  <div class="hm-needs">
+    {{range .Mail}}
+    <article class="hm-strip mail-notice" aria-label="Email from {{.Sender}}">
+      {{template "avatar" (dict "Display" .Sender "Size" "md")}}
+      <div class="hm-strip-text"><strong>{{.AgentDisplay}} got an email from {{.From}}</strong><p class="muted">“{{.Subject}}” · {{.AgentDisplay}} hasn’t seen it.{{if .Forged}} It says it’s from {{if eq .Claimed "operator"}}you{{else}}someone you trust{{end}}, but it didn’t pass the sender check, so it may be forged.{{end}}</p></div>
+      <div class="mail-notice-actions">
+        <form method="post" action="/mail/notices/pass"><input type="hidden" name="key" value="{{.Key}}"><button class="btn btn-sm{{if not .Forged}} btn-primary{{end}}">Pass to {{.AgentDisplay}}</button></form>
+        {{if not .Forged}}<form method="post" action="/mail/notices/trust"><input type="hidden" name="key" value="{{.Key}}"><button class="btn btn-sm" title="Their verified email will reach {{.AgentDisplay}} right away from now on">Always trust {{.Sender}}</button></form>{{end}}
+        <form method="post" action="/mail/notices/ignore"><input type="hidden" name="key" value="{{.Key}}"><button class="btn btn-sm btn-ghost">Ignore</button></form>
+      </div>
+    </article>
+    {{end}}
+  </div>
+  {{end}}
   {{if .Friends}}
   <h2 class="eyebrow">Friends · {{len .Friends}}</h2>
   <div class="hm-needs">

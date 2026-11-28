@@ -31,11 +31,14 @@ type mailFallback interface {
 // MailWatcher checks a provisioned mailbox itself, so a mail trigger works
 // without the agent's own email tools. It prints the same last JSON line as
 // `tools/email.sh watch`: {"account", "initialized", "new":[{id, uid, from,
-// subject, date, trust}]}. The first check records the inbox and reports
+// subject, date, trust, auth, claimed}]}. The first check records the inbox and reports
 // nothing; later checks report mail whose UID is above the last one seen. It
 // opens INBOX read-only and fetches headers with BODY.PEEK, so nothing is
 // marked read. `id` is the message sequence number, which `email.sh read`
-// takes. trust is "operator" when the sender is in email.operator_emails.
+// takes. trust is "operator" for a sender in email.operator_emails and
+// "trusted" for one in email.trusted_senders, in both cases only when the mail
+// authenticates (auth "pass", see senderTrust); otherwise "external", with
+// claimed naming what the From line claimed.
 type MailWatcher struct {
 	StateDir string
 	Fallback mailFallback
@@ -49,6 +52,8 @@ type watchedMail struct {
 	Subject string `json:"subject"`
 	Date    string `json:"date"`
 	Trust   string `json:"trust"`
+	Auth    string `json:"auth"`              // pass | fail | none
+	Claimed string `json:"claimed,omitempty"` // operator | trusted, when it didn't authenticate
 }
 type watchResult struct {
 	Account     string        `json:"account"`
@@ -104,7 +109,7 @@ func (w MailWatcher) Watch(ctx context.Context, dir, account string) ([]byte, er
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	result, next, e := imapWatch(ctx, *acct, password, st, operators, w.trust)
+	result, next, e := imapWatch(ctx, *acct, password, st, operators, settings.TrustedSenders, w.trust)
 	if e != nil {
 		return nil, e
 	}
@@ -187,7 +192,7 @@ func (s *imapSession) command(format string, args ...any) ([]string, error) {
 	return nil, errors.New("IMAP response limit")
 }
 
-func imapWatch(ctx context.Context, a core.EmailAccount, password string, st *watchState, operators map[string]bool, trust *tls.Config) (watchResult, watchState, error) {
+func imapWatch(ctx context.Context, a core.EmailAccount, password string, st *watchState, operators map[string]bool, trusted []string, trust *tls.Config) (watchResult, watchState, error) {
 	res := watchResult{Account: a.Address, New: []watchedMail{}}
 	if strings.ContainsAny(a.Username+password, "\r\n\x00") {
 		return res, watchState{}, core.ErrInvalid
@@ -258,7 +263,7 @@ func imapWatch(ctx context.Context, a core.EmailAccount, password string, st *wa
 		if i >= maxReported {
 			continue
 		}
-		lines, e := s.command("UID FETCH %d (UID BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])", uid)
+		lines, e := s.command("UID FETCH %d (UID BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE AUTHENTICATION-RESULTS)])", uid)
 		if e != nil {
 			return res, watchState{}, e
 		}
@@ -297,11 +302,9 @@ func imapWatch(ctx context.Context, a core.EmailAccount, password string, st *wa
 			if subject == "" {
 				subject = "(no subject)"
 			}
-			trustLevel := "external"
-			if addr, e := mail.ParseAddress(from); e == nil && operators[strings.ToLower(addr.Address)] {
-				trustLevel = "operator"
-			}
-			res.New = append(res.New, watchedMail{ID: m[1], UID: uid, From: from, Subject: subject, Date: msg.Header.Get("Date"), Trust: trustLevel})
+			// The topmost Authentication-Results is the receiving server's.
+			trustLevel, auth, claimed := senderTrust(from, msg.Header.Get("Authentication-Results"), operators, trusted)
+			res.New = append(res.New, watchedMail{ID: m[1], UID: uid, From: from, Subject: subject, Date: msg.Header.Get("Date"), Trust: trustLevel, Auth: auth, Claimed: claimed})
 		}
 	}
 	_, _ = s.command("LOGOUT")

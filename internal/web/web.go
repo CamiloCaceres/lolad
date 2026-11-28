@@ -100,6 +100,7 @@ func New(svc core.Service, opts Options) http.Handler {
 	mux.HandleFunc("POST /connections/{provider}/remove", s.connectionRemove)
 	mux.HandleFunc("POST /grants/decide", s.grantDecide)
 	mux.HandleFunc("POST /friends/chats/dismiss", s.friendChatDismiss)
+	mux.HandleFunc("POST /mail/notices/{action}", s.mailNoticeAction)
 	mux.HandleFunc("GET /{$}", s.inbox)
 	mux.HandleFunc("GET /inbox/{peer}", s.thread)
 	mux.HandleFunc("POST /inbox/{peer}", s.send)

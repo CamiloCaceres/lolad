@@ -491,7 +491,13 @@ func (s *server) saveEmailGeneral(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := emailIn(cur)
-	in.OperatorEmails = strings.FieldsFunc(r.FormValue("operators"), func(r rune) bool { return r == '\n' || r == ',' || r == ' ' || r == '\r' || r == '\t' })
+	list := func(k string) []string {
+		return strings.FieldsFunc(r.FormValue(k), func(r rune) bool { return r == '\n' || r == ',' || r == ' ' || r == '\r' || r == '\t' })
+	}
+	in.OperatorEmails = list("operators")
+	if r.Form.Has("trusted") { // older forms (an open tab) don't send it
+		in.TrustedSenders = append([]string{}, list("trusted")...)
+	}
 	in.Watch = "none"
 	if field(r, "watch") == "lolad" {
 		in.Watch, in.WatchAccount, in.Every = "lolad", field(r, "watch_account"), field(r, "every")
