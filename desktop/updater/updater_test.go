@@ -21,6 +21,13 @@ func TestCompareVersions(t *testing.T) {
 	}{
 		{"1.0.0", "1.0.0", 0}, {"1.0.1", "1.0.0", 1}, {"1.2", "1.10", -1}, {"v2.0.0", "1.9.9", 1},
 		{"1.0.0-rc1", "1.0.0", -1}, {"1.0", "1.0.0", 0}, {"1.0.0+build5", "1.0.0", 0},
+		// Pre-release parts compare as numbers where they are numbers.
+		{"0.2.0-beta.10", "0.2.0-beta.9", 1}, {"0.2.0-beta.9", "0.2.0-beta.10", -1},
+		{"0.2.0-beta.9", "0.2.0-beta.8", 1}, {"0.2.0-beta.10", "0.2.0-beta.10", 0},
+		{"0.2.0-beta.10", "0.2.0", -1}, {"0.2.1-beta.1", "0.2.0-beta.10", 1},
+		{"1.0.0-alpha", "1.0.0-alpha.1", -1}, {"1.0.0-alpha.1", "1.0.0-alpha.beta", -1},
+		{"1.0.0-alpha.beta", "1.0.0-beta", -1}, {"1.0.0-beta.2", "1.0.0-beta.11", -1},
+		{"1.0.0-beta.11", "1.0.0-rc.1", -1},
 	}
 	for _, c := range cases {
 		got, ok := compareVersions(c.a, c.b)

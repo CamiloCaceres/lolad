@@ -36,10 +36,46 @@ func compareVersions(a, b string) (cmp int, ok bool) {
 		return 1, true
 	case bpre == "":
 		return -1, true
-	case apre < bpre:
-		return -1, true
 	}
-	return 1, true
+	return comparePre(apre, bpre), true
+}
+
+// comparePre orders pre-release tags the SemVer way: dot-separated parts,
+// numeric parts compared as numbers ("beta.10" after "beta.9"), a numeric
+// part before a word, and a shorter tag before a longer one that starts the
+// same. Apps up to 0.2.0-beta.10 compared the whole tag as text, so they put
+// beta.10 before beta.9.
+func comparePre(a, b string) int {
+	ap, bp := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(ap) && i < len(bp); i++ {
+		x, y := ap[i], bp[i]
+		if x == y {
+			continue
+		}
+		xn, xerr := strconv.Atoi(x)
+		yn, yerr := strconv.Atoi(y)
+		switch {
+		case xerr == nil && yerr == nil:
+			if xn < yn {
+				return -1
+			}
+			return 1
+		case xerr == nil:
+			return -1
+		case yerr == nil:
+			return 1
+		case x < y:
+			return -1
+		}
+		return 1
+	}
+	switch {
+	case len(ap) < len(bp):
+		return -1
+	case len(ap) > len(bp):
+		return 1
+	}
+	return 0
 }
 
 func parseVersion(v string) (core []int, pre string, ok bool) {
